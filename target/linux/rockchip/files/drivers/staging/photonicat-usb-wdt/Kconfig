@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0
+config PHOTONICAT_USB_WDT
+	tristate "photonicat USB watchdog"
+	depends on OF && GPIOLIB
+	depends on USB
+	help
+	  USB watchdog for photonicat board. Unless you have the platform,
+	  you will want to say 'N'.

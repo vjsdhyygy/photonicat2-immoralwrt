@@ -1,0 +1,150 @@
+--- a/drivers/usb/core/hub.c
++++ b/drivers/usb/core/hub.c
+@@ -5384,6 +5384,131 @@
+ 	return changed;
+ }
+ 
++/*
++ * Power-cycle a port during enumeration retry.  For a USB 2.0 port on an
++ * external dual-bus USB 3.0 hub whose SuperSpeed peer port is currently idle,
++ * wake the SuperSpeed peer hub from runtime suspend and power-cycle both ports
++ * together before powering the SuperSpeed peer port back on first.
++ */
++static bool hub_port_power_cycle(struct usb_device *hdev, struct usb_hub *hub,
++				 struct usb_port *port_dev, int port1)
++{
++	struct usb_port *peer = NULL;
++	struct usb_device *peer_hdev = NULL;
++	struct usb_hub *peer_hub = NULL;
++	struct usb_interface *peer_intf = NULL;
++	int peer_port1 = 0;
++	bool handed_to_peer = false;
++
++	dev_info(&port_dev->dev, "attempt power cycle\n");
++
++	if (hdev->parent && !port_dev->is_superspeed) {
++		mutex_lock(&usb_port_peer_mutex);
++		peer = port_dev->peer;
++		if (peer && peer->is_superspeed && !peer->child &&
++		    peer->dev.parent && peer->dev.parent->parent) {
++			peer_intf = to_usb_interface(peer->dev.parent);
++			peer_hdev = to_usb_device(peer->dev.parent->parent);
++			peer_hub = usb_hub_to_struct_hub(peer_hdev);
++			peer_port1 = peer->portnum;
++			if (peer_hub && !peer_hub->disconnected &&
++			    peer_hdev->state != USB_STATE_NOTATTACHED) {
++				hub_get(peer_hub);
++				usb_get_dev(peer_hdev);
++			} else {
++				peer = NULL;
++				peer_intf = NULL;
++				peer_hdev = NULL;
++				peer_hub = NULL;
++			}
++		} else {
++			peer = NULL;
++		}
++		mutex_unlock(&usb_port_peer_mutex);
++	}
++
++	if (peer_hub && usb_trylock_device(peer_hdev)) {
++		if (!peer_hub->disconnected && !peer->child &&
++		    usb_autopm_get_interface(peer_intf) == 0) {
++			if (mutex_trylock(&peer->status_lock)) {
++				u16 peer_status = 0, peer_change = 0;
++				int poll;
++
++				dev_info(&port_dev->dev,
++					 "dual-bus VBUS power cycle with SuperSpeed peer %s\n",
++					 dev_name(&peer->dev));
++
++				usb_hub_set_port_power(hdev, hub, port1, false);
++				usb_hub_set_port_power(peer_hdev, peer_hub, peer_port1, false);
++				msleep(max(1000U, 2 * hub_power_on_good_delay(hub)));
++
++				usb_hub_set_port_power(peer_hdev, peer_hub, peer_port1, true);
++				msleep(hub_power_on_good_delay(peer_hub));
++
++				for (poll = 0; poll < 6; poll++) {
++					if (usb_hub_port_status(peer_hub, peer_port1,
++								&peer_status, &peer_change) == 0) {
++						if (hub_port_warm_reset_required(peer_hub,
++										 peer_port1,
++										 peer_status)) {
++							hub_port_reset(peer_hub, peer_port1,
++								       NULL, HUB_BH_RESET_TIME,
++								       true);
++							usb_hub_port_status(peer_hub, peer_port1,
++									    &peer_status,
++									    &peer_change);
++						}
++						if (peer_status & USB_PORT_STAT_CONNECTION)
++							break;
++					}
++					msleep(50);
++				}
++
++				usb_hub_set_port_power(hdev, hub, port1, true);
++				msleep(hub_power_on_good_delay(hub));
++
++				if (usb_hub_port_status(peer_hub, peer_port1,
++							&peer_status, &peer_change) == 0 &&
++				    (peer_status & USB_PORT_STAT_CONNECTION)) {
++					dev_info(&port_dev->dev,
++						 "device recovered on SuperSpeed peer %s, handing over\n",
++						 dev_name(&peer->dev));
++					set_bit(peer_port1, peer_hub->change_bits);
++					kick_hub_wq(peer_hub);
++					handed_to_peer = true;
++				}
++
++				mutex_unlock(&peer->status_lock);
++				usb_autopm_put_interface(peer_intf);
++				usb_unlock_device(peer_hdev);
++				hub_put(peer_hub);
++				usb_put_dev(peer_hdev);
++
++				if (handed_to_peer) {
++					usb_clear_port_feature(hdev, port1,
++							       USB_PORT_FEAT_C_CONNECTION);
++					usb_clear_port_feature(hdev, port1,
++							       USB_PORT_FEAT_C_ENABLE);
++				}
++				return handed_to_peer;
++			}
++			usb_autopm_put_interface(peer_intf);
++		}
++		usb_unlock_device(peer_hdev);
++	}
++
++	if (peer_hub) {
++		hub_put(peer_hub);
++		usb_put_dev(peer_hdev);
++	}
++
++	usb_hub_set_port_power(hdev, hub, port1, false);
++	msleep(2 * hub_power_on_good_delay(hub));
++	usb_hub_set_port_power(hdev, hub, port1, true);
++	msleep(hub_power_on_good_delay(hub));
++	return false;
++}
++
+ static void hub_port_connect(struct usb_hub *hub, int port1, u16 portstatus,
+ 		u16 portchange)
+ {
+@@ -5600,11 +5725,10 @@
+ 
+ 		/* When halfway through our retry count, power-cycle the port */
+ 		if (i == (PORT_INIT_TRIES - 1) / 2) {
+-			dev_info(&port_dev->dev, "attempt power cycle\n");
+-			usb_hub_set_port_power(hdev, hub, port1, false);
+-			msleep(2 * hub_power_on_good_delay(hub));
+-			usb_hub_set_port_power(hdev, hub, port1, true);
+-			msleep(hub_power_on_good_delay(hub));
++			if (hub_port_power_cycle(hdev, hub, port_dev, port1)) {
++				status = -ENOTCONN;
++				break;
++			}
+ 		}
+ 	}
+ 	if (hub->hdev->parent ||

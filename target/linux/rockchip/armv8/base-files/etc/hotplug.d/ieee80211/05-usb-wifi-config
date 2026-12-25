@@ -1,0 +1,50 @@
+#!/bin/sh
+
+case "$(board_name)" in
+ariaboard,photonicat2)
+	NEED_FIX_USB_PATH="1"
+	;;
+esac
+
+if [ "${ACTION}" = "add" ] && [ "${NEED_FIX_USB_PATH}" = "1" ]; then
+	USB_DEV=$(find /sys/devices/platform/soc/23000000.usb -name "xhci-hcd.*.auto" 2>/dev/null | head -n1)
+	USB_BASENAME="$(basename "${USB_DEV}")"
+	ADDED_DEV="$DEVPATH"
+	IS_USB_ADD="0"
+	case "${ADDED_DEV}" in
+		*platform/soc/23000000.usb/xhci-hcd.*) IS_USB_ADD="1" ;;
+	esac
+
+	if [ -n "${USB_BASENAME}" ]; then
+		i=0
+		while true; do
+			RADIO_SECTION="$(uci show wireless.@wifi-device[$i] 2>/dev/null | head -n1 | cut -f1 -d=)"
+			[ -z "${RADIO_SECTION}" ] && break
+			BUS="$(uci -q get ${RADIO_SECTION}.path)"
+			case "${BUS}" in
+				*platform/soc/23000000.usb/xhci-hcd.*)
+					if [ ! -d "/sys/devices/${BUS}" ]; then
+						WIFI_DEVICE=$(echo "${BUS}" | sed "s/xhci-hcd\.[^/]*\.auto/${USB_BASENAME}/g")
+						if [ -n "${WIFI_DEVICE}" ] && [ -d "/sys/devices/${WIFI_DEVICE}" ]; then
+							uci set "${RADIO_SECTION}.path=${WIFI_DEVICE}"
+							uci commit wireless
+						fi
+					fi
+					;;
+			esac
+			i=$((i + 1))
+		done
+	fi
+
+	[ -x /sbin/usbmode ] && /sbin/usbmode -s >/dev/null 2>&1 || true
+
+	if [ "${IS_USB_ADD}" = "1" ]; then
+		ADDED_PHY="${DEVPATH##*/}"
+		(
+			sleep 15
+			[ -d "/sys/class/ieee80211/${ADDED_PHY}" ] || exit 0
+			/sbin/wifi config >/dev/null 2>&1
+			/sbin/wifi reload >/dev/null 2>&1
+		) &
+	fi
+fi

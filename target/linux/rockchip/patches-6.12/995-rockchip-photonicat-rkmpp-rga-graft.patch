@@ -1,0 +1,336 @@
+diff -ruN k612_orig/arch/arm64/boot/dts/rockchip/rk3568-photonicat.dts k612_mod/arch/arm64/boot/dts/rockchip/rk3568-photonicat.dts
+--- a/arch/arm64/boot/dts/rockchip/rk3568-photonicat.dts	2026-12-16 23:59:26.199157804 -0500
++++ b/arch/arm64/boot/dts/rockchip/rk3568-photonicat.dts	2026-12-16 23:59:26.431157794 -0500
+@@ -687,3 +687,224 @@
+ &xpcs {
+ 	status = "okay";
+ };
++
++/* Disable broken 1st-gen onboard QCA9377 SDIO Wi-Fi & UART1 BT */
++&sdmmc1 {
++	status = "disabled";
++};
++
++&uart1 {
++	status = "disabled";
++};
++
++/* Replace mainline stateless V4L2 codecs/RGA with Rockchip RKMPP & Multi-RGA2 */
++/delete-node/ &vpu;
++/delete-node/ &rga;
++/delete-node/ &vepu;
++
++/ {
++	sram@fdcc0000 {
++		compatible = "mmio-sram";
++		reg = <0x0 0xfdcc0000 0x0 0xb000>;
++		#address-cells = <1>;
++		#size-cells = <1>;
++		ranges = <0x0 0x0 0xfdcc0000 0xb000>;
++
++		rkvdec_sram: rkvdec-sram@0 {
++			reg = <0x0 0xb000>;
++		};
++	};
++
++	mpp_srv: mpp-srv {
++		compatible = "rockchip,mpp-service";
++		rockchip,taskqueue-count = <6>;
++		rockchip,resetgroup-count = <6>;
++		status = "okay";
++	};
++
++	vdpu_mpp: vdpu@fdea0400 {
++		compatible = "rockchip,vpu-decoder-v2";
++		reg = <0x0 0xfdea0400 0x0 0x400>;
++		interrupts = <GIC_SPI 139 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "irq_dec";
++		clocks = <&cru ACLK_VPU>, <&cru HCLK_VPU>;
++		clock-names = "aclk_vcodec", "hclk_vcodec";
++		resets = <&cru SRST_A_VPU>, <&cru SRST_H_VPU>;
++		reset-names = "video_a", "video_h";
++		iommus = <&vdpu_mmu>;
++		power-domains = <&power RK3568_PD_VPU>;
++		rockchip,srv = <&mpp_srv>;
++		rockchip,taskqueue-node = <0>;
++		rockchip,resetgroup-node = <0>;
++		status = "okay";
++	};
++
++	rk_rga: rk_rga@fdeb0000 {
++		compatible = "rockchip,rga2";
++		reg = <0x0 0xfdeb0000 0x0 0x1000>;
++		interrupts = <GIC_SPI 90 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru ACLK_RGA>, <&cru HCLK_RGA>, <&cru CLK_RGA_CORE>;
++		clock-names = "aclk_rga", "hclk_rga", "clk_rga";
++		power-domains = <&power RK3568_PD_RGA>;
++		status = "okay";
++	};
++
++	jpegd: jpegd@fded0000 {
++		compatible = "rockchip,rkv-jpeg-decoder-v1";
++		reg = <0x0 0xfded0000 0x0 0x400>;
++		interrupts = <GIC_SPI 62 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru ACLK_JDEC>, <&cru HCLK_JDEC>;
++		clock-names = "aclk_vcodec", "hclk_vcodec";
++		rockchip,disable-auto-freq;
++		resets = <&cru SRST_A_JDEC>, <&cru SRST_H_JDEC>;
++		reset-names = "video_a", "video_h";
++		iommus = <&jpegd_mmu>;
++		rockchip,srv = <&mpp_srv>;
++		rockchip,taskqueue-node = <1>;
++		rockchip,resetgroup-node = <1>;
++		power-domains = <&power RK3568_PD_RGA>;
++		status = "okay";
++	};
++
++	jpegd_mmu: iommu@fded0480 {
++		compatible = "rockchip,iommu-v2";
++		reg = <0x0 0xfded0480 0x0 0x40>;
++		interrupts = <GIC_SPI 61 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "jpegd_mmu";
++		clock-names = "aclk", "iface";
++		clocks = <&cru ACLK_JDEC>, <&cru HCLK_JDEC>;
++		power-domains = <&power RK3568_PD_RGA>;
++		#iommu-cells = <0>;
++		status = "okay";
++	};
++
++	vepu_mpp: vepu@fdee0000 {
++		compatible = "rockchip,vpu-encoder-v2";
++		reg = <0x0 0xfdee0000 0x0 0x400>;
++		interrupts = <GIC_SPI 64 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru ACLK_JENC>, <&cru HCLK_JENC>;
++		clock-names = "aclk_vcodec", "hclk_vcodec";
++		rockchip,disable-auto-freq;
++		resets = <&cru SRST_A_JENC>, <&cru SRST_H_JENC>;
++		reset-names = "video_a", "video_h";
++		iommus = <&vepu_mmu>;
++		rockchip,srv = <&mpp_srv>;
++		rockchip,taskqueue-node = <2>;
++		rockchip,resetgroup-node = <2>;
++		power-domains = <&power RK3568_PD_RGA>;
++		status = "okay";
++	};
++
++	iep: iep@fdef0000 {
++		compatible = "rockchip,iep-v2";
++		reg = <0x0 0xfdef0000 0x0 0x500>;
++		interrupts = <GIC_SPI 56 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru ACLK_IEP>, <&cru HCLK_IEP>, <&cru CLK_IEP_CORE>;
++		clock-names = "aclk", "hclk", "sclk";
++		resets = <&cru SRST_A_IEP>, <&cru SRST_H_IEP>, <&cru SRST_IEP_CORE>;
++		reset-names = "rst_a", "rst_h", "rst_s";
++		power-domains = <&power RK3568_PD_RGA>;
++		rockchip,srv = <&mpp_srv>;
++		rockchip,taskqueue-node = <5>;
++		rockchip,resetgroup-node = <5>;
++		iommus = <&iep_mmu>;
++		status = "okay";
++	};
++
++	iep_mmu: iommu@fdef0800 {
++		compatible = "rockchip,iommu-v2";
++		reg = <0x0 0xfdef0800 0x0 0x100>;
++		interrupts = <GIC_SPI 56 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "iep_mmu";
++		clocks = <&cru ACLK_IEP>, <&cru HCLK_IEP>;
++		clock-names = "aclk", "iface";
++		#iommu-cells = <0>;
++		power-domains = <&power RK3568_PD_RGA>;
++		status = "okay";
++	};
++
++	rkvenc: rkvenc@fdf40000 {
++		compatible = "rockchip,rkv-encoder-v1";
++		reg = <0x0 0xfdf40000 0x0 0x400>;
++		interrupts = <GIC_SPI 140 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "irq_enc";
++		clocks = <&cru ACLK_RKVENC>, <&cru HCLK_RKVENC>, <&cru CLK_RKVENC_CORE>;
++		clock-names = "aclk_vcodec", "hclk_vcodec", "clk_core";
++		rockchip,normal-rates = <297000000>, <0>, <297000000>;
++		resets = <&cru SRST_A_RKVENC>, <&cru SRST_H_RKVENC>, <&cru SRST_RKVENC_CORE>;
++		reset-names = "video_a", "video_h", "video_core";
++		assigned-clocks = <&cru ACLK_RKVENC>, <&cru CLK_RKVENC_CORE>;
++		assigned-clock-rates = <297000000>, <297000000>;
++		iommus = <&rkvenc_mmu>;
++		node-name = "rkvenc";
++		rockchip,srv = <&mpp_srv>;
++		rockchip,taskqueue-node = <3>;
++		rockchip,resetgroup-node = <3>;
++		power-domains = <&power RK3568_PD_RKVENC>;
++		status = "okay";
++	};
++
++	rkvenc_mmu: iommu@fdf40f00 {
++		compatible = "rockchip,iommu-v2";
++		reg = <0x0 0xfdf40f00 0x0 0x40>, <0x0 0xfdf40f40 0x0 0x40>;
++		interrupts = <GIC_SPI 141 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 142 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "rkvenc_mmu0", "rkvenc_mmu1";
++		clocks = <&cru ACLK_RKVENC>, <&cru HCLK_RKVENC>;
++		clock-names = "aclk", "iface";
++		rockchip,disable-mmu-reset;
++		rockchip,enable-cmd-retry;
++		#iommu-cells = <0>;
++		power-domains = <&power RK3568_PD_RKVENC>;
++		status = "okay";
++	};
++
++	rkvdec: rkvdec@fdf80200 {
++		compatible = "rockchip,rkv-decoder-rk3568", "rockchip,rkv-decoder-v2";
++		reg = <0x0 0xfdf80200 0x0 0x400>, <0x0 0xfdf80100 0x0 0x100>;
++		reg-names = "regs", "link";
++		interrupts = <GIC_SPI 91 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "irq_dec";
++		clocks = <&cru ACLK_RKVDEC>, <&cru HCLK_RKVDEC>,
++			 <&cru CLK_RKVDEC_CA>, <&cru CLK_RKVDEC_CORE>,
++			 <&cru CLK_RKVDEC_HEVC_CA>;
++		clock-names = "aclk_vcodec", "hclk_vcodec", "clk_cabac",
++			      "clk_core", "clk_hevc_cabac";
++		rockchip,normal-rates = <297000000>, <0>, <297000000>,
++					<297000000>, <600000000>;
++		rockchip,advanced-rates = <396000000>, <0>, <396000000>,
++					  <396000000>, <600000000>;
++		rockchip,default-max-load = <2088960>;
++		resets = <&cru SRST_A_RKVDEC>, <&cru SRST_H_RKVDEC>,
++			 <&cru SRST_RKVDEC_CA>, <&cru SRST_RKVDEC_CORE>,
++			 <&cru SRST_RKVDEC_HEVC_CA>;
++		assigned-clocks = <&cru ACLK_RKVDEC>, <&cru CLK_RKVDEC_CA>,
++				  <&cru CLK_RKVDEC_CORE>, <&cru CLK_RKVDEC_HEVC_CA>;
++		assigned-clock-rates = <297000000>, <297000000>, <297000000>, <297000000>;
++		reset-names = "video_a", "video_h", "video_cabac",
++			      "video_core", "video_hevc_cabac";
++		power-domains = <&power RK3568_PD_RKVDEC>;
++		vdec-supply = <&vdd_logic>;
++		iommus = <&rkvdec_mmu>;
++		rockchip,srv = <&mpp_srv>;
++		rockchip,taskqueue-node = <4>;
++		rockchip,resetgroup-node = <4>;
++		rockchip,sram = <&rkvdec_sram>;
++		rockchip,rcb-iova = <0x10000000 65536>;
++		rockchip,rcb-min-width = <512>;
++		rockchip,task-capacity = <16>;
++		status = "okay";
++	};
++
++	rkvdec_mmu: iommu@fdf80800 {
++		compatible = "rockchip,iommu-v2";
++		reg = <0x0 0xfdf80800 0x0 0x40>, <0x0 0xfdf80840 0x0 0x40>;
++		interrupts = <GIC_SPI 92 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "rkvdec_mmu";
++		clocks = <&cru ACLK_RKVDEC>, <&cru HCLK_RKVDEC>;
++		clock-names = "aclk", "iface";
++		power-domains = <&power RK3568_PD_RKVDEC>;
++		#iommu-cells = <0>;
++		status = "okay";
++	};
++};
+diff -ruN k612_orig/drivers/dma-buf/heaps/Makefile k612_mod/drivers/dma-buf/heaps/Makefile
+--- a/drivers/dma-buf/heaps/Makefile	2026-12-16 23:59:23.315157931 -0500
++++ b/drivers/dma-buf/heaps/Makefile	2026-12-16 23:59:26.419157794 -0500
+@@ -1,3 +1,3 @@
+ # SPDX-License-Identifier: GPL-2.0
+-dma-buf-objs-$(CONFIG_DMABUF_HEAPS_SYSTEM)	+= system_heap.o
+-dma-buf-objs-$(CONFIG_DMABUF_HEAPS_CMA)		+= cma_heap.o
++obj-$(CONFIG_DMABUF_HEAPS_SYSTEM)	+= system_heap.o
++obj-$(CONFIG_DMABUF_HEAPS_CMA)		+= cma_heap.o
+diff -ruN k612_orig/drivers/dma-buf/Kconfig k612_mod/drivers/dma-buf/Kconfig
+--- a/drivers/dma-buf/Kconfig	2026-08-09 14:23:28.000000000 -0400
++++ b/drivers/dma-buf/Kconfig	2026-12-16 23:59:26.419157794 -0500
+@@ -91,5 +91,6 @@
+ 	   in quite some performance problems.
+ 
+ source "drivers/dma-buf/heaps/Kconfig"
++source "drivers/dma-buf/rk_heaps/Kconfig"
+ 
+ endmenu
+diff -ruN k612_orig/drivers/dma-buf/Makefile k612_mod/drivers/dma-buf/Makefile
+--- a/drivers/dma-buf/Makefile	2026-12-16 23:59:23.315157931 -0500
++++ b/drivers/dma-buf/Makefile	2026-12-16 23:59:26.419157794 -0500
+@@ -5,6 +5,7 @@
+ 	 dma-fence-unwrap.o dma-resv.o
+ dma-buf-objs-$(CONFIG_DMABUF_HEAPS)	+= dma-heap.o
+ obj-$(CONFIG_DMABUF_HEAPS)		+= heaps/
++obj-$(CONFIG_DMABUF_HEAPS_ROCKCHIP)	+= rk_heaps/
+ dma-buf-objs-$(CONFIG_SYNC_FILE)	+= sync_file.o
+ dma-buf-objs-$(CONFIG_SW_SYNC)		+= sw_sync.o sync_debug.o
+ dma-buf-objs-$(CONFIG_UDMABUF)		+= udmabuf.o
+diff -ruN k612_orig/drivers/video/Kconfig k612_mod/drivers/video/Kconfig
+--- a/drivers/video/Kconfig	2026-08-09 14:23:28.000000000 -0400
++++ b/drivers/video/Kconfig	2026-12-16 23:59:26.411157794 -0500
+@@ -70,5 +70,7 @@
+ 
+ endif
+ 
++source "drivers/video/rockchip/Kconfig"
++
+ 
+ endmenu
+diff -ruN k612_orig/drivers/video/Makefile k612_mod/drivers/video/Makefile
+--- a/drivers/video/Makefile	2026-08-09 14:23:28.000000000 -0400
++++ b/drivers/video/Makefile	2026-12-16 23:59:26.411157794 -0500
+@@ -21,3 +21,5 @@
+ ifeq ($(CONFIG_OF),y)
+ obj-$(CONFIG_VIDEOMODE_HELPERS) += of_display_timing.o of_videomode.o
+ endif
++
++obj-$(CONFIG_ARCH_ROCKCHIP)	  += rockchip/
+diff -ruN k612_orig/include/soc/rockchip/pm_domains.h k612_mod/include/soc/rockchip/pm_domains.h
+--- a/include/soc/rockchip/pm_domains.h	2026-08-09 14:23:28.000000000 -0400
++++ b/include/soc/rockchip/pm_domains.h	2026-12-16 23:59:26.419157794 -0500
+@@ -6,6 +6,11 @@
+ #ifndef __SOC_ROCKCHIP_PM_DOMAINS_H__
+ #define __SOC_ROCKCHIP_PM_DOMAINS_H__
+ 
++#include <linux/errno.h>
++#include <linux/pm_runtime.h>
++
++struct device;
++
+ #ifdef CONFIG_ROCKCHIP_PM_DOMAINS
+ 
+ int rockchip_pmu_block(void);
+@@ -22,4 +27,42 @@
+ 
+ #endif /* CONFIG_ROCKCHIP_PM_DOMAINS */
+ 
++static inline bool rockchip_pmu_pd_is_on(struct device *dev)
++{
++	return pm_runtime_active(dev);
++}
++
++static inline int rockchip_pmu_pd_on(struct device *dev)
++{
++	return pm_runtime_resume_and_get(dev);
++}
++
++static inline int rockchip_pmu_pd_off(struct device *dev)
++{
++	return pm_runtime_put_sync(dev);
++}
++
++static inline int rockchip_pmu_idle_request(struct device *dev, bool idle)
++{
++	return 0;
++}
++
++static inline int rockchip_save_qos(struct device *dev)
++{
++	return 0;
++}
++
++static inline int rockchip_restore_qos(struct device *dev)
++{
++	return 0;
++}
++
++static inline void rockchip_dump_pmu(void)
++{
++}
++
++static inline void rockchip_pd_disable_unused(void)
++{
++}
++
+ #endif /* __SOC_ROCKCHIP_PM_DOMAINS_H__ */

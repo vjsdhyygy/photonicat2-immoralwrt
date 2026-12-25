@@ -1,0 +1,22 @@
+#!/bin/sh /etc/rc.common
+
+START=12
+STOP=89
+
+start() {
+	[ -z "$TZ" ] && [ -s /etc/TZ ] && export TZ="$(cat /etc/TZ)"
+	service_start /usr/bin/pcat-manager -D
+}
+
+stop() {
+	service_stop /usr/bin/pcat-manager
+}
+
+restart() {
+	stop
+	start
+}
+
+shutdown() {
+	stop
+}
